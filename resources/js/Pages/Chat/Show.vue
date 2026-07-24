@@ -591,8 +591,26 @@ function onInput() {
   typingTimeout.value = setTimeout(() => sendTypingEvent(false), 3000);
 }
 
-async function sendTypingEvent(isTyping) {
-  await axios.post(`/conversations/${props.conversation.id}/typing`, { is_typing: isTyping }).catch(() => {});
+let lastTypingSent = 0;
+function sendTypingEvent(isTyping) {
+  const now = Date.now();
+  if (isTyping && now - lastTypingSent < 2000) {
+    return;
+  }
+  if (isTyping) {
+    lastTypingSent = now;
+  } else {
+    lastTypingSent = 0;
+  }
+
+  if (window.Echo && props.conversation?.id) {
+    window.Echo.private(`conversation.${props.conversation.id}`)
+      .whisper('typing', {
+        user_id: props.authUser.id,
+        user_name: props.authUser.name,
+        is_typing: isTyping,
+      });
+  }
 }
 
 function onEmojiClick(e) {

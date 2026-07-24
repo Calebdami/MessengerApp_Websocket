@@ -6,7 +6,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
-use Illuminate\Broadcasting\Channel;
+use Illuminate\Broadcasting\PrivateChannel;
 
 class NewMessageNotification extends Notification implements ShouldQueue, ShouldBroadcast
 {
@@ -36,8 +36,8 @@ class NewMessageNotification extends Notification implements ShouldQueue, Should
         return $this->toArray($notifiable);
     }
 
-    public function broadcastOn(): Channel
+    public function broadcastOn(): PrivateChannel
     {
-        return new Channel('notifications.' . $this->message->sender_id);
+        return new PrivateChannel('notifications.' . $notifiable->id);
     }
 }

@@ -7,13 +7,16 @@ import Pusher from 'pusher-js';
 
 window.Pusher = Pusher;
 
+const scheme = import.meta.env.VITE_REVERB_SCHEME ?? (window.location.protocol === 'https:' ? 'https' : 'http');
+const isSecure = scheme === 'https';
+
 window.Echo = new Echo({
     broadcaster:       'reverb',
     key:               import.meta.env.VITE_REVERB_APP_KEY,
     wsHost:            import.meta.env.VITE_REVERB_HOST,
-    wsPort:            import.meta.env.VITE_REVERB_PORT,
-    wssPort:           import.meta.env.VITE_REVERB_PORT,
-    forceTLS:          false,
+    wsPort:            import.meta.env.VITE_REVERB_PORT ?? 80,
+    wssPort:           import.meta.env.VITE_REVERB_PORT ?? 443,
+    forceTLS:          isSecure,
     disableStats:      true,
-    enabledTransports: ['ws'],   // ← uniquement ws, pas wss en local
+    enabledTransports: ['ws', 'wss'],
 });

@@ -20,7 +20,7 @@ TOUS LES CLIENTS CONNECTÉS À UN CANAL
 ```
 
 **Reverb** est le serveur WebSocket officiel de Laravel. Il crée une **connexion persistante** entre le navigateur et le serveur, contrairement aux requêtes HTTP normales qui sont stateless.
-
+       
 ---
 
 ### **2️⃣ CONFIGURATION DU WEBSOCKET**
@@ -74,11 +74,11 @@ window.Echo = new Echo({
 
 Un **canal** est un "canal de communication" où les événements sont diffusés. Il y en a 3 types:
 
-| Canal | Type | Utilisé pour | Accès |
-|-------|------|--------------|-------|
-| `conversation.{id}` | Public | Messages d'une conversation | Tous les utilisateurs authentifiés |
-| `notifications.{userId}` | Public | Notifications personnelles | Tous les utilisateurs authentifiés |
-| `presence` | Public | Statut online/offline | Tous les utilisateurs authentifiés |
+| Canal                    | Type   | Utilisé pour                | Accès                              |
+|--------------------------|--------|-----------------------------|------------------------------------|
+| `conversation.{id}`      | Public | Messages d'une conversation | Tous les utilisateurs authentifiés |
+| `notifications.{userId}` | Public | Notifications personnelles  | Tous les utilisateurs authentifiés |
+| `presence`               | Public | Statut online/offline       | Tous les utilisateurs authentifiés |
 
 **Important**: Tous les canaux sont **publics** (pas de vérification supplémentaire). La sécurité repose sur l'authentification Laravel.
 
