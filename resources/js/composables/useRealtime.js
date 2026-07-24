@@ -21,6 +21,9 @@ export function useRealtime(authUserId) {
         })
         .listen('.user.status', (e) => {
             store.setUserStatus(e.user_id, e.status);
+        })
+        .listen('.user.updated', (e) => {
+            store.updateUserProfile(e);
         });
 
         channels.set('presence', ch);

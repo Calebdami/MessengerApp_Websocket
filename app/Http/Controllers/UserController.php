@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 
+use App\Events\UserProfileUpdated;
 use App\Events\UserStatusChanged;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -13,11 +14,16 @@ class UserController extends Controller
     public function search(Request $request)
     {
         $q = $request->get('q', '');
+        $like = config('database.default') === 'pgsql' ? 'ilike' : 'like';
+
         $users = User::where('id', '!=', auth()->id())
-            ->where(fn($query) => $query
-                ->where('name', 'ilike', "%{$q}%")
-                ->orWhere('username', 'ilike', "%{$q}%")
-                ->orWhere('email', 'ilike', "%{$q}%"))
+            ->when(!empty($q), function ($query) use ($q, $like) {
+                $query->where(function ($sub) use ($q, $like) {
+                    $sub->where('name', $like, "%{$q}%")
+                        ->orWhere('username', $like, "%{$q}%")
+                        ->orWhere('email', $like, "%{$q}%");
+                });
+            })
             ->select('id','name','username','avatar','status','bio')
             ->limit(20)
             ->get()
@@ -49,8 +55,10 @@ class UserController extends Controller
             'name'     => 'required|string|max:100',
             'username' => 'required|string|max:50|unique:users,username,' . $user->id,
             'bio'      => 'nullable|string|max:300',
-            'phone'    => 'nullable|string|max:20',
+            'phone'    => ['nullable', 'string', 'max:20', 'regex:/^[0-9+\s()-]*$/'],
             'avatar'   => 'nullable|image|max:5120',
+        ], [
+            'phone.regex' => 'Le numéro de téléphone ne doit contenir que des chiffres, +, -, espaces ou parenthèses.',
         ]);
 
         $data = $request->only(['name', 'username', 'bio', 'phone']);
@@ -61,6 +69,20 @@ class UserController extends Controller
         }
 
         $user->update($data);
+        $user->refresh();
+
+        try {
+            event(new UserProfileUpdated(
+                $user->id,
+                $user->name,
+                $user->username,
+                $user->avatar_url,
+                $user->bio ?? ''
+            ));
+        } catch (\Throwable $e) {
+            logger()->warning('WebSocket broadcast error on UserProfileUpdated: ' . $e->getMessage());
+        }
+
         return back()->with('success', 'Profil mis à jour.');
     }
 

@@ -44,8 +44,8 @@
         <!-- Résultats -->
         <div class="space-y-1 max-h-64 overflow-y-auto">
           <div v-if="loading" class="text-center py-4 text-gray-400 text-sm">Recherche…</div>
-          <div v-else-if="results.length === 0 && search.length > 0" class="text-center py-4 text-gray-500 text-sm">
-            Aucun résultat
+          <div v-else-if="results.length === 0" class="text-center py-4 text-gray-500 text-sm">
+            Aucun utilisateur trouvé
           </div>
           <div v-for="user in results" :key="user.id"
             @click="tab === 'direct' ? openDirect(user) : toggleSelect(user)"
@@ -78,7 +78,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { ref, onMounted } from 'vue';
 import SvgIcon from '@/Components/UI/SvgIcon.vue';
 import { router } from '@inertiajs/vue3';
 import axios from 'axios';
@@ -94,14 +94,19 @@ const loading   = ref(false);
 const creating  = ref(false);
 let searchTimer = null;
 
+onMounted(() => {
+  searchUsers();
+});
+
 function searchUsers() {
   clearTimeout(searchTimer);
-  if (!search.value.trim()) { results.value = []; return; }
   loading.value = true;
   searchTimer = setTimeout(async () => {
     try {
       const res = await axios.get('/users/search', { params: { q: search.value } });
       results.value = res.data;
+    } catch (err) {
+      console.error('Erreur recherche utilisateurs:', err);
     } finally { loading.value = false; }
   }, 300);
 }

@@ -36,11 +36,6 @@
     <!-- Contenu -->
     <main class="flex-1 p-8 overflow-y-auto">
 
-      <!-- Succès -->
-      <div v-if="success" class="mb-6 bg-green-500/20 border border-green-500/30 rounded-xl px-4 py-3 text-green-400 text-sm flex items-center gap-2">
-        <SvgIcon name="check-circle" className="w-5 h-5 text-green-400" /> {{ success }}
-      </div>
-
       <!-- ── Profil ── -->
       <section v-if="activeSection === 'profile'">
         <h2 class="text-white text-xl font-bold mb-6">Mon profil</h2>
@@ -67,7 +62,8 @@
           </div>
           <div>
             <label class="block text-sm text-gray-400 mb-2">Téléphone</label>
-            <input v-model="profileForm.phone" type="tel" class="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-indigo-500 transition" placeholder="+229 XX XX XX XX" />
+            <input v-model="profileForm.phone" @input="filterPhone" type="tel" class="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-indigo-500 transition" placeholder="+229 XX XX XX XX" />
+            <p v-if="errors.phone" class="text-red-400 text-xs mt-1">{{ errors.phone }}</p>
           </div>
           <button type="submit" :disabled="saving" class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold px-6 py-3 rounded-xl transition flex items-center gap-2">
             <SvgIcon v-if="!saving" name="save" className="w-4 h-4" />
@@ -163,17 +159,20 @@
       </section>
 
     </main>
+    <ToastNotification ref="toast" />
   </div>
 </template>
 
 <script setup>
 import { ref } from 'vue';
 import SvgIcon from '@/Components/UI/SvgIcon.vue';
+import ToastNotification from '@/Components/UI/ToastNotification.vue';
 import { router } from '@inertiajs/vue3';
 import axios from 'axios';
 
 const props = defineProps(['authUser']);
 
+const toast          = ref(null);
 const activeSection  = ref('profile');
 const saving         = ref(false);
 const success        = ref('');
@@ -209,6 +208,10 @@ const prefForm = ref({
   notifications_enabled: props.authUser.notifications_enabled ?? true,
 });
 
+function filterPhone(e) {
+  profileForm.value.phone = e.target.value.replace(/[^0-9+\s()-]/g, '');
+}
+
 function previewAvatarChange(e) {
   const file = e.target.files[0];
   if (!file) return;
@@ -216,38 +219,75 @@ function previewAvatarChange(e) {
   previewAvatar.value = URL.createObjectURL(file);
 }
 
-async function saveProfile() {
-  saving.value = true; errors.value = {};
+function saveProfile() {
+  saving.value = true;
+  errors.value = {};
   const data = new FormData();
   Object.entries(profileForm.value).forEach(([k, v]) => data.append(k, v || ''));
   if (avatarFile.value) data.append('avatar', avatarFile.value);
-  try {
-    await axios.post('/settings/profile', data);
-    success.value = 'Profil mis à jour avec succès !';
-    setTimeout(() => success.value = '', 4000);
-  } catch (e) { errors.value = e.response?.data?.errors || {}; }
-  finally { saving.value = false; }
+
+  router.post('/settings/profile', data, {
+    preserveScroll: true,
+    onSuccess: () => {
+      previewAvatar.value = null;
+      avatarFile.value = null;
+      toast.value?.add({
+        type: 'success',
+        title: 'Profil mis à jour',
+        message: 'Vos modifications ont été enregistrées avec succès !',
+        duration: 3500,
+      });
+    },
+    onError: (err) => {
+      errors.value = err;
+      toast.value?.add({
+        type: 'error',
+        title: 'Erreur',
+        message: 'Veuillez corriger les erreurs du formulaire.',
+        duration: 4000,
+      });
+    },
+    onFinish: () => {
+      saving.value = false;
+    },
+  });
 }
 
 async function savePassword() {
   saving.value = true; errors.value = {};
   try {
     await axios.post('/settings/password', passwordForm.value);
-    success.value = 'Mot de passe modifié !';
     passwordForm.value = { current_password: '', password: '', password_confirmation: '' };
-    setTimeout(() => success.value = '', 4000);
-  } catch (e) { errors.value = e.response?.data?.errors || {}; }
-  finally { saving.value = false; }
+    toast.value?.add({
+      type: 'success',
+      title: 'Mot de passe modifié',
+      message: 'Votre mot de passe a été mis à jour avec succès.',
+      duration: 3500,
+    });
+  } catch (e) {
+    errors.value = e.response?.data?.errors || {};
+    toast.value?.add({
+      type: 'error',
+      title: 'Erreur',
+      message: 'Erreur lors de la modification du mot de passe.',
+      duration: 4000,
+    });
+  } finally { saving.value = false; }
 }
 
 async function savePreferences() {
   saving.value = true;
   try {
     await axios.post('/settings/preferences', prefForm.value);
-    success.value = 'Préférences enregistrées !';
-    setTimeout(() => success.value = '', 4000);
-  } catch (e) { console.error(e); }
-  finally { saving.value = false; }
+    toast.value?.add({
+      type: 'success',
+      title: 'Préférences enregistrées',
+      message: 'Vos préférences ont été sauvegardées.',
+      duration: 3500,
+    });
+  } catch (e) {
+    console.error(e);
+  } finally { saving.value = false; }
 }
 </script>
 

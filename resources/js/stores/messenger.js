@@ -116,6 +116,35 @@ export const useMessengerStore = defineStore('messenger', () => {
         });
     }
 
+    function updateUserProfile(data) {
+        conversations.value.forEach(c => {
+            if (c.participants) {
+                c.participants.forEach(p => {
+                    if (p.id === data.user_id) {
+                        if (data.name) p.name = data.name;
+                        if (data.username) p.username = data.username;
+                        if (data.avatar_url) p.avatar_url = data.avatar_url;
+                        if (data.bio !== undefined) p.bio = data.bio;
+                    }
+                });
+            }
+            if (c.type === 'direct') {
+                const other = c.participants?.find(p => p.id === data.user_id);
+                if (other) {
+                    c.name = data.name;
+                    if (data.avatar_url) c.avatar = data.avatar_url;
+                }
+            }
+        });
+        messages.value.forEach(m => {
+            if (m.sender_id === data.user_id && m.sender) {
+                if (data.name) m.sender.name = data.name;
+                if (data.username) m.sender.username = data.username;
+                if (data.avatar_url) m.sender.avatar = data.avatar_url;
+            }
+        });
+    }
+
     function addNotification(notif) {
         notifications.value.unshift(notif);
         unreadTotal.value++;
@@ -135,7 +164,7 @@ export const useMessengerStore = defineStore('messenger', () => {
         onlineUsers, notifications, unreadTotal, incomingCall, activeCall,
         sortedConversations, totalUnread,
         setConversations, setActiveConversation, setMessages,
-        addMessage, updateMessage, setTyping, setUserStatus,
+        addMessage, updateMessage, setTyping, setUserStatus, updateUserProfile,
         addNotification, setIncomingCall, clearIncomingCall,
         setActiveCall, clearActiveCall,
     };
