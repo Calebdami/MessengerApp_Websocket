@@ -5,20 +5,34 @@ export function useRealtime(authUserId) {
     const store    = useMessengerStore();
     const channels = new Map();
 
-    /** Abonnement au canal de présence (statuts online) */
+    /** Abonnement au canal de présence natif (statuts online/offline automatiques) */
     function subscribePresence() {
         if (!window.Echo) return;
-        const ch = window.Echo.channel('presence');
-        ch.listen('.user.status', (e) => {
+        const ch = window.Echo.join('presence');
+
+        ch.here((users) => {
+            users.forEach(u => store.setUserStatus(u.id, 'online'));
+        })
+        .joining((user) => {
+            store.setUserStatus(user.id, 'online');
+        })
+        .leaving((user) => {
+            store.setUserStatus(user.id, 'offline');
+        })
+        .listen('.user.status', (e) => {
             store.setUserStatus(e.user_id, e.status);
+        })
+        .listen('.user.updated', (e) => {
+            store.updateUserProfile(e);
         });
+
         channels.set('presence', ch);
     }
 
     /** Abonnement aux notifications personnelles */
     function subscribeNotifications(userId) {
         if (!window.Echo) return;
-        const ch = window.Echo.channel(`notifications.${userId}`);
+        const ch = window.Echo.private(`notifications.${userId}`);
         ch.listen('.App\\Notifications\\NewMessageNotification', (e) => {
             store.addNotification(e);
             // Émettre un event global pour le toast
@@ -31,7 +45,7 @@ export function useRealtime(authUserId) {
     function subscribeConversation(conversationId) {
         if (!window.Echo || channels.has(`conv.${conversationId}`)) return;
 
-        const ch = window.Echo.channel(`conversation.${conversationId}`);
+        const ch = window.Echo.private(`conversation.${conversationId}`);
 
         ch.listen('.message.sent', (e) => {
             store.addMessage(e.message);
@@ -39,14 +53,17 @@ export function useRealtime(authUserId) {
             store.setTyping(conversationId, e.message.sender_id, '', false);
         });
 
-        ch.listen('.user.typing', (e) => {
+        const handleTyping = (e) => {
             if (e.user_id === authUserId) return;
             store.setTyping(conversationId, e.user_id, e.user_name, e.is_typing);
             // Auto-stop après 5s
             if (e.is_typing) {
                 setTimeout(() => store.setTyping(conversationId, e.user_id, '', false), 5000);
             }
-        });
+        };
+
+        ch.listen('.user.typing', handleTyping);
+        ch.listenForWhisper('typing', handleTyping);
 
         ch.listen('.message.read', (e) => {
             // Marquer les messages comme lus visuellement

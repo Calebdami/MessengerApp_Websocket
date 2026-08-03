@@ -4,7 +4,9 @@
     <!-- Sidebar paramètres -->
     <aside class="w-64 bg-gray-900 border-r border-gray-800 p-4 flex flex-col">
       <div class="flex items-center gap-3 mb-6">
-        <a href="/conversations" class="text-gray-400 hover:text-white transition">←</a>
+        <a href="/conversations" class="text-gray-400 hover:text-white transition" title="Retour">
+          <SvgIcon name="arrow-left" className="w-5 h-5" />
+        </a>
         <h1 class="text-white font-bold text-lg">Paramètres</h1>
       </div>
 
@@ -12,8 +14,8 @@
       <div class="text-center mb-6 p-4 bg-gray-800 rounded-2xl">
         <div class="relative inline-block">
           <img :src="previewAvatar || authUser.avatar_url" class="w-20 h-20 rounded-full object-cover mx-auto" />
-          <label class="absolute bottom-0 right-0 w-7 h-7 bg-indigo-600 rounded-full flex items-center justify-center cursor-pointer hover:bg-indigo-500 transition">
-            ✏️<input type="file" accept="image/*" class="hidden" @change="previewAvatarChange" />
+          <label class="absolute bottom-0 right-0 w-7 h-7 bg-indigo-600 rounded-full flex items-center justify-center cursor-pointer hover:bg-indigo-500 transition" title="Modifier l'avatar">
+            <SvgIcon name="pen" className="w-4 h-4 text-white" /><input type="file" accept="image/*" class="hidden" @change="previewAvatarChange" />
           </label>
         </div>
         <p class="text-white font-semibold mt-3">{{ authUser.name }}</p>
@@ -26,18 +28,13 @@
           @click="activeSection = item.key"
           :class="['w-full text-left px-3 py-2.5 rounded-xl text-sm transition flex items-center gap-3',
             activeSection === item.key ? 'bg-indigo-600/20 text-indigo-400' : 'text-gray-400 hover:bg-gray-800 hover:text-white']">
-          {{ item.icon }} {{ item.label }}
+          <SvgIcon :name="item.icon" className="w-4 h-4" /> {{ item.label }}
         </button>
       </nav>
     </aside>
 
     <!-- Contenu -->
     <main class="flex-1 p-8 overflow-y-auto">
-
-      <!-- Succès -->
-      <div v-if="success" class="mb-6 bg-green-500/20 border border-green-500/30 rounded-xl px-4 py-3 text-green-400 text-sm flex items-center gap-2">
-        ✅ {{ success }}
-      </div>
 
       <!-- ── Profil ── -->
       <section v-if="activeSection === 'profile'">
@@ -65,10 +62,12 @@
           </div>
           <div>
             <label class="block text-sm text-gray-400 mb-2">Téléphone</label>
-            <input v-model="profileForm.phone" type="tel" class="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-indigo-500 transition" placeholder="+229 XX XX XX XX" />
+            <input v-model="profileForm.phone" @input="filterPhone" type="tel" class="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-indigo-500 transition" placeholder="+229 XX XX XX XX" />
+            <p v-if="errors.phone" class="text-red-400 text-xs mt-1">{{ errors.phone }}</p>
           </div>
-          <button type="submit" :disabled="saving" class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold px-6 py-3 rounded-xl transition">
-            {{ saving ? 'Enregistrement…' : '💾 Enregistrer le profil' }}
+          <button type="submit" :disabled="saving" class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold px-6 py-3 rounded-xl transition flex items-center gap-2">
+            <SvgIcon v-if="!saving" name="save" className="w-4 h-4" />
+            {{ saving ? 'Enregistrement…' : 'Enregistrer le profil' }}
           </button>
         </form>
       </section>
@@ -91,7 +90,10 @@
             <input v-model="passwordForm.password_confirmation" type="password" class="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-indigo-500 transition" required />
             <p v-if="errors.password" class="text-red-400 text-xs mt-1">{{ errors.password }}</p>
           </div>
-          <button type="submit" :disabled="saving" class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold px-6 py-3 rounded-xl transition">🔒 Changer le mot de passe</button>
+          <button type="submit" :disabled="saving" class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold px-6 py-3 rounded-xl transition flex items-center gap-2">
+            <SvgIcon name="lock" className="w-4 h-4" />
+            {{ saving ? 'Changement…' : 'Changer le mot de passe' }}
+          </button>
         </form>
       </section>
 
@@ -106,8 +108,9 @@
             <div class="grid grid-cols-3 gap-3">
               <button v-for="t in themes" :key="t.value" type="button"
                 @click="prefForm.theme = t.value"
-                :class="['p-3 rounded-xl border text-sm text-center transition', prefForm.theme === t.value ? 'border-indigo-500 bg-indigo-500/20 text-indigo-400' : 'border-gray-700 text-gray-400 hover:border-gray-600']">
-                {{ t.icon }}<br />{{ t.label }}
+                :class="['p-3 rounded-xl border text-sm text-center transition flex flex-col items-center justify-center gap-2', prefForm.theme === t.value ? 'border-indigo-500 bg-indigo-500/20 text-indigo-400' : 'border-gray-700 text-gray-400 hover:border-gray-600']">
+                <SvgIcon :name="t.icon" className="w-5 h-5 mx-auto" />
+                {{ t.label }}
               </button>
             </div>
           </div>
@@ -148,21 +151,28 @@
             </div>
           </div>
 
-          <button type="submit" :disabled="saving" class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold px-6 py-3 rounded-xl transition">💾 Enregistrer les préférences</button>
+          <button type="submit" :disabled="saving" class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold px-6 py-3 rounded-xl transition flex items-center gap-2">
+            <SvgIcon name="save" className="w-4 h-4" />
+            {{ saving ? 'Enregistrement…' : 'Enregistrer les préférences' }}
+          </button>
         </form>
       </section>
 
     </main>
+    <ToastNotification ref="toast" />
   </div>
 </template>
 
 <script setup>
 import { ref } from 'vue';
+import SvgIcon from '@/Components/UI/SvgIcon.vue';
+import ToastNotification from '@/Components/UI/ToastNotification.vue';
 import { router } from '@inertiajs/vue3';
 import axios from 'axios';
 
 const props = defineProps(['authUser']);
 
+const toast          = ref(null);
 const activeSection  = ref('profile');
 const saving         = ref(false);
 const success        = ref('');
@@ -171,15 +181,15 @@ const previewAvatar  = ref(null);
 const avatarFile     = ref(null);
 
 const navItems = [
-  { key: 'profile',     icon: '👤', label: 'Profil' },
-  { key: 'security',    icon: '🔒', label: 'Sécurité' },
-  { key: 'preferences', icon: '⚙️', label: 'Préférences' },
+  { key: 'profile',     icon: 'user', label: 'Profil' },
+  { key: 'security',    icon: 'lock', label: 'Sécurité' },
+  { key: 'preferences', icon: 'cog', label: 'Préférences' },
 ];
 
 const themes = [
-  { value: 'dark',   icon: '🌙', label: 'Sombre' },
-  { value: 'light',  icon: '☀️', label: 'Clair' },
-  { value: 'system', icon: '💻', label: 'Système' },
+  { value: 'dark',   icon: 'moon', label: 'Sombre' },
+  { value: 'light',  icon: 'sun', label: 'Clair' },
+  { value: 'system', icon: 'computer', label: 'Système' },
 ];
 
 const profileForm = ref({
@@ -198,6 +208,10 @@ const prefForm = ref({
   notifications_enabled: props.authUser.notifications_enabled ?? true,
 });
 
+function filterPhone(e) {
+  profileForm.value.phone = e.target.value.replace(/[^0-9+\s()-]/g, '');
+}
+
 function previewAvatarChange(e) {
   const file = e.target.files[0];
   if (!file) return;
@@ -205,38 +219,75 @@ function previewAvatarChange(e) {
   previewAvatar.value = URL.createObjectURL(file);
 }
 
-async function saveProfile() {
-  saving.value = true; errors.value = {};
+function saveProfile() {
+  saving.value = true;
+  errors.value = {};
   const data = new FormData();
   Object.entries(profileForm.value).forEach(([k, v]) => data.append(k, v || ''));
   if (avatarFile.value) data.append('avatar', avatarFile.value);
-  try {
-    await axios.post('/settings/profile', data);
-    success.value = 'Profil mis à jour avec succès !';
-    setTimeout(() => success.value = '', 4000);
-  } catch (e) { errors.value = e.response?.data?.errors || {}; }
-  finally { saving.value = false; }
+
+  router.post('/settings/profile', data, {
+    preserveScroll: true,
+    onSuccess: () => {
+      previewAvatar.value = null;
+      avatarFile.value = null;
+      toast.value?.add({
+        type: 'success',
+        title: 'Profil mis à jour',
+        message: 'Vos modifications ont été enregistrées avec succès !',
+        duration: 3500,
+      });
+    },
+    onError: (err) => {
+      errors.value = err;
+      toast.value?.add({
+        type: 'error',
+        title: 'Erreur',
+        message: 'Veuillez corriger les erreurs du formulaire.',
+        duration: 4000,
+      });
+    },
+    onFinish: () => {
+      saving.value = false;
+    },
+  });
 }
 
 async function savePassword() {
   saving.value = true; errors.value = {};
   try {
     await axios.post('/settings/password', passwordForm.value);
-    success.value = 'Mot de passe modifié !';
     passwordForm.value = { current_password: '', password: '', password_confirmation: '' };
-    setTimeout(() => success.value = '', 4000);
-  } catch (e) { errors.value = e.response?.data?.errors || {}; }
-  finally { saving.value = false; }
+    toast.value?.add({
+      type: 'success',
+      title: 'Mot de passe modifié',
+      message: 'Votre mot de passe a été mis à jour avec succès.',
+      duration: 3500,
+    });
+  } catch (e) {
+    errors.value = e.response?.data?.errors || {};
+    toast.value?.add({
+      type: 'error',
+      title: 'Erreur',
+      message: 'Erreur lors de la modification du mot de passe.',
+      duration: 4000,
+    });
+  } finally { saving.value = false; }
 }
 
 async function savePreferences() {
   saving.value = true;
   try {
     await axios.post('/settings/preferences', prefForm.value);
-    success.value = 'Préférences enregistrées !';
-    setTimeout(() => success.value = '', 4000);
-  } catch (e) { console.error(e); }
-  finally { saving.value = false; }
+    toast.value?.add({
+      type: 'success',
+      title: 'Préférences enregistrées',
+      message: 'Vos préférences ont été sauvegardées.',
+      duration: 3500,
+    });
+  } catch (e) {
+    console.error(e);
+  } finally { saving.value = false; }
 }
 </script>
 

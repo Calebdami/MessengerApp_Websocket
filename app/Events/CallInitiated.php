@@ -2,7 +2,7 @@
 namespace App\Events;
 
 use App\Models\Call;
-use Illuminate\Broadcasting\Channel;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
@@ -14,9 +14,9 @@ class CallInitiated implements ShouldBroadcastNow
 
     public function __construct(public Call $call, public string $signal) {}
 
-    public function broadcastOn(): Channel
+    public function broadcastOn(): PrivateChannel
     {
-        return new Channel('conversation.' . $this->call->conversation_id);
+        return new PrivateChannel('conversation.' . $this->call->conversation_id);
     }
 
     public function broadcastAs(): string { return 'call.signal'; }

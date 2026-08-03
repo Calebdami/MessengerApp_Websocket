@@ -1,7 +1,7 @@
 <?php
 namespace App\Events;
 
-use Illuminate\Broadcasting\Channel;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
@@ -18,9 +18,9 @@ class UserTyping implements ShouldBroadcastNow
         public bool   $isTyping
     ) {}
 
-    public function broadcastOn(): Channel
+    public function broadcastOn(): PrivateChannel
     {
-        return new Channel('conversation.' . $this->conversationId);
+        return new PrivateChannel('conversation.' . $this->conversationId);
     }
 
     public function broadcastAs(): string { return 'user.typing'; }
