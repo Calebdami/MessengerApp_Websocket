@@ -8,15 +8,18 @@ class Message extends Model
     protected $fillable = [
         'conversation_id','sender_id','reply_to_id','type',
         'content','file_name','file_size','file_mime','duration',
-        'metadata','is_edited','edited_at','is_deleted',
+        'metadata','is_edited','edited_at','delivered_at','is_deleted',
     ];
 
     protected $casts = [
-        'metadata'   => 'array',
-        'is_edited'  => 'boolean',
-        'is_deleted' => 'boolean',
-        'edited_at'  => 'datetime',
+        'metadata'     => 'array',
+        'is_edited'    => 'boolean',
+        'is_deleted'   => 'boolean',
+        'edited_at'    => 'datetime',
+        'delivered_at' => 'datetime',
     ];
+
+    protected $appends = ['file_url', 'file_size_human', 'display_content'];
 
     public function sender()
     {
@@ -62,9 +65,13 @@ class Message extends Model
     /** URL du fichier media */
     public function getFileUrlAttribute(): ?string
     {
-        if (!$this->content) return null;
-        if (str_starts_with($this->content, 'http')) return $this->content;
-        return asset('storage/' . $this->content);
+        if (!$this->content || !in_array($this->type, ['image', 'video', 'audio', 'file'], true)) {
+            return null;
+        }
+        if (str_starts_with($this->content, 'http') || str_starts_with($this->content, '/')) {
+            return $this->content;
+        }
+        return '/storage/' . ltrim($this->content, '/');
     }
 
     /** Taille humaine */

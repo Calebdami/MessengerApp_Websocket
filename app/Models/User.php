@@ -65,6 +65,11 @@ class User extends Authenticatable
         return $this->status === 'online';
     }
 
+    public function receivesBroadcastNotificationsOn(): string
+    {
+        return 'notifications.' . $this->id;
+    }
+
     public function getLastSeenTextAttribute(): string
     {
         if ($this->status === 'online') return 'En ligne';

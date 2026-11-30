@@ -93,6 +93,7 @@
             :message="msg"
             :is-mine="msg.sender_id === authUser.id"
             :auth-user="authUser"
+            :show-sender-name="conversation.type === 'group' && msg.sender_id !== authUser.id"
             @reply="setReply"
             @react="react"
             @edit="editMessage"
@@ -320,6 +321,8 @@
       :local-stream="localStream" :remote-stream="remoteStream"
       @end="handleEndCall" @toggle-mute="toggleMute" @toggle-video="toggleVideo"
       :is-muted="isMuted" :is-video-off="isVideoOff" />
+    <ToastNotification ref="toast" />
+    <ConfirmModal ref="confirm" />
   </div>
 </template>
 
@@ -327,7 +330,7 @@
 import ToastNotification from '@/Components/UI/ToastNotification.vue';
 import ConfirmModal from '@/Components/UI/ConfirmModal.vue';
 import { useTheme } from '@/composables/useTheme.js';
-import { ref, computed, onMounted, nextTick, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import { useMessengerStore } from '@/stores/messenger.js';
@@ -376,12 +379,29 @@ const uploadingFiles = ref([]); // fichiers en cours d'upload
 
 const stickers = ['🎉','🔥','❤️','😂','👍','🎊','✨','🌟','😎','🙌','💪','🤩','😍','🥳','🎈','🌈','💯','🚀','🦋','🌸'];
 
+function handleNotificationToast(e) {
+  if (e.detail?.conversation_id === props.conversation.id && !document.hidden) return;
+  toast.value?.add({
+    type:     'message',
+    title:    e.detail.sender_name,
+    message:  e.detail.preview,
+    avatar:   e.detail.sender_avatar,
+    duration: 5000,
+  });
+}
+
+function handleVisibilityOrFocus() {
+  if (!document.hidden) {
+    markAsRead();
+  }
+}
+
 onMounted(() => {
   const sorted = [...(props.messages || [])].sort(
     (a, b) => new Date(a.created_at) - new Date(b.created_at)
   );
   store.setMessages(sorted);
-  if (!store.conversations.length) store.setConversations([props.conversation]);
+  store.upsertConversation(props.conversation);
   store.setActiveConversation(props.conversation);
 
   subscribePresence();
@@ -389,16 +409,18 @@ onMounted(() => {
   subscribeConversation(props.conversation.id);
 
   scrollToBottom();
-  markAsRead();
-  window.addEventListener('messenger:notification', (e) => {
-    toast.value?.add({
-      type:    'message',
-      title:   e.detail.sender_name,
-      message: e.detail.preview,
-      avatar:  e.detail.sender_avatar,
-      duration: 5000,
-    });
-  });
+  if (!document.hidden) {
+    markAsRead();
+  }
+  window.addEventListener('messenger:notification', handleNotificationToast);
+  document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+  window.addEventListener('focus', handleVisibilityOrFocus);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('messenger:notification', handleNotificationToast);
+  document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+  window.removeEventListener('focus', handleVisibilityOrFocus);
 });
 
 // Auto-scroll quand nouveaux messages
@@ -500,7 +522,7 @@ async function sendMessage() {
     is_deleted: false, is_edited: false, created_at: new Date().toISOString(),
     sender: { id: props.authUser.id, name: props.authUser.name, avatar_url: props.authUser.avatar_url },
     reply_to: replyTo.value, reactions: [], reads: [],
-  });
+  }, { authUserId: props.authUser.id });
 
   const data = new FormData();
   data.append('type', 'text');
@@ -509,7 +531,10 @@ async function sendMessage() {
   replyTo.value = null;
 
   try {
-    await axios.post(`/conversations/${props.conversation.id}/messages`, data);
+    const res = await axios.post(`/conversations/${props.conversation.id}/messages`, data);
+    if (res.data?.message) {
+      store.addMessage(res.data.message, { authUserId: props.authUser.id });
+    }
     sendTypingEvent(false);
   } catch (err) {
     console.error(err);
@@ -536,15 +561,19 @@ async function sendFile(event, type) {
     const data = new FormData();
     data.append('type', type);
     data.append('file', file);
+    if (replyTo.value) {
+        data.append('reply_to_id', replyTo.value.id);
+        replyTo.value = null;
+    }
 
     try {
-        await axios.post(
+        const res = await axios.post(
             `/conversations/${props.conversation.id}/messages`,
             data,
             {
                 headers: { 'Content-Type': 'multipart/form-data' },
                 onUploadProgress: (progressEvent) => {
-                    // Mettre à jour la progression en temps réel
+                    if (!progressEvent.total) return;
                     const percent = Math.round(
                         (progressEvent.loaded * 100) / progressEvent.total
                     );
@@ -553,14 +582,20 @@ async function sendFile(event, type) {
                 },
             }
         );
+
+        if (res.data?.message) {
+            store.addMessage(res.data.message, { authUserId: props.authUser.id });
+        }
     } catch (err) {
         console.error('Erreur upload:', err);
-        // Toast d'erreur
+        const serverMsg = err.response?.data?.errors?.file?.[0]
+            || err.response?.data?.message
+            || (err.response?.status === 413 ? 'Fichier trop volumineux pour le serveur.' : null);
         toast.value?.add({
             type:    'error',
             title:   'Échec de l\'envoi',
-            message: `Impossible d'envoyer ${file.name}`,
-            duration: 5000,
+            message: serverMsg || `Impossible d'envoyer ${file.name}`,
+            duration: 6000,
         });
     } finally {
         // Retirer l'indicateur d'upload
@@ -574,7 +609,10 @@ async function sendSticker(emoji) {
   const data = new FormData();
   data.append('type', 'sticker');
   data.append('sticker_url', emoji);
-  await axios.post(`/conversations/${props.conversation.id}/messages`, data);
+  const res = await axios.post(`/conversations/${props.conversation.id}/messages`, data);
+  if (res.data?.message) {
+    store.addMessage(res.data.message, { authUserId: props.authUser.id });
+  }
 }
 
 function onKeydown(e) {

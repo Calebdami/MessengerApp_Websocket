@@ -1,13 +1,28 @@
 import { onUnmounted } from 'vue';
+import axios from 'axios';
 import { useMessengerStore } from '@/stores/messenger.js';
 
 export function useRealtime(authUserId) {
     const store    = useMessengerStore();
     const channels = new Map();
 
+    function acknowledgeIncomingMessage(message) {
+        if (!message || message.sender_id === authUserId) return;
+
+        const isViewingConversation =
+            store.activeConversation?.id === message.conversation_id &&
+            !document.hidden;
+
+        if (isViewingConversation) {
+            axios.post(`/conversations/${message.conversation_id}/messages/read`).catch(() => {});
+        } else if (!message.delivered_at) {
+            axios.post(`/conversations/${message.conversation_id}/messages/delivered`).catch(() => {});
+        }
+    }
+
     /** Abonnement au canal de présence natif (statuts online/offline automatiques) */
     function subscribePresence() {
-        if (!window.Echo) return;
+        if (!window.Echo || channels.has('presence')) return;
         const ch = window.Echo.join('presence');
 
         ch.here((users) => {
@@ -29,15 +44,39 @@ export function useRealtime(authUserId) {
         channels.set('presence', ch);
     }
 
-    /** Abonnement aux notifications personnelles */
+    /** Abonnement aux notifications personnelles et aux nouvelles conversations */
     function subscribeNotifications(userId) {
-        if (!window.Echo) return;
+        if (!window.Echo || channels.has(`notifications.${userId}`)) return;
         const ch = window.Echo.private(`notifications.${userId}`);
-        ch.listen('.App\\Notifications\\NewMessageNotification', (e) => {
+
+        ch.notification((e) => {
             store.addNotification(e);
-            // Émettre un event global pour le toast
             window.dispatchEvent(new CustomEvent('messenger:notification', { detail: e }));
         });
+
+        ch.listen('.conversation.created', (e) => {
+            if (!e.conversation) return;
+            store.upsertConversation(e.conversation);
+            subscribeConversation(e.conversation.id);
+        });
+
+        ch.listen('.message.sent', (e) => {
+            if (!e.message) return;
+
+            if (e.conversation) {
+                store.upsertConversationFromMessage(e.message, e.conversation, authUserId);
+            }
+
+            const convId = e.message.conversation_id;
+            const alreadySubscribedToConv = channels.has(`conv.${convId}`);
+            if (!alreadySubscribedToConv) {
+                store.addMessage(e.message, { authUserId });
+                store.setTyping(convId, e.message.sender_id, '', false);
+                acknowledgeIncomingMessage(e.message);
+                subscribeConversation(convId);
+            }
+        });
+
         channels.set(`notifications.${userId}`, ch);
     }
 
@@ -48,9 +87,13 @@ export function useRealtime(authUserId) {
         const ch = window.Echo.private(`conversation.${conversationId}`);
 
         ch.listen('.message.sent', (e) => {
-            store.addMessage(e.message);
-            // Arrêter le typing de l'expéditeur
+            if (!e.message) return;
+            if (e.conversation) {
+                store.upsertConversationFromMessage(e.message, e.conversation, authUserId);
+            }
+            store.addMessage(e.message, { authUserId });
             store.setTyping(conversationId, e.message.sender_id, '', false);
+            acknowledgeIncomingMessage(e.message);
         });
 
         const handleTyping = (e) => {
@@ -65,16 +108,14 @@ export function useRealtime(authUserId) {
         ch.listen('.user.typing', handleTyping);
         ch.listenForWhisper('typing', handleTyping);
 
+        ch.listen('.message.delivered', (e) => {
+            if (e.user_id === authUserId) return;
+            store.markMessagesDelivered(conversationId, e.delivered_at);
+        });
+
         ch.listen('.message.read', (e) => {
-            // Marquer les messages comme lus visuellement
-            store.messages.forEach(m => {
-                if (m.conversation_id === conversationId) {
-                    if (!m.reads) m.reads = [];
-                    if (!m.reads.find(r => r.user_id === e.user_id)) {
-                        m.reads.push({ user_id: e.user_id, read_at: e.read_at });
-                    }
-                }
-            });
+            if (e.user_id === authUserId) return;
+            store.markMessagesRead(conversationId, e.user_id, e.read_at);
         });
 
         ch.listen('.call.signal', (e) => {
@@ -105,7 +146,7 @@ export function useRealtime(authUserId) {
             } else if (key === 'presence') {
                 window.Echo.leave('presence');
             } else if (key.startsWith('notifications.')) {
-                window.Echo.leave(key.replace('notifications.', 'notifications.'));
+                window.Echo.leave(key);
             }
         });
         channels.clear();

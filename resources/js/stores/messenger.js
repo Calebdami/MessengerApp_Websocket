@@ -1,6 +1,5 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import axios from 'axios';
 
 export const useMessengerStore = defineStore('messenger', () => {
     const conversations      = ref([]);
@@ -18,7 +17,7 @@ export const useMessengerStore = defineStore('messenger', () => {
         return [...conversations.value].sort((a, b) => {
             if (a.is_pinned && !b.is_pinned) return -1;
             if (!a.is_pinned && b.is_pinned) return 1;
-            return new Date(b.last_message_at) - new Date(a.last_message_at);
+            return new Date(b.last_message_at || 0) - new Date(a.last_message_at || 0);
         });
     });
 
@@ -28,6 +27,40 @@ export const useMessengerStore = defineStore('messenger', () => {
 
     function setConversations(list) {
         conversations.value = list;
+    }
+
+    function upsertConversation(conv) {
+        if (!conv?.id) return;
+        const idx = conversations.value.findIndex(c => c.id === conv.id);
+        if (idx !== -1) {
+            conversations.value[idx] = { ...conversations.value[idx], ...conv };
+        } else {
+            conversations.value.unshift(conv);
+        }
+    }
+
+    function upsertConversationFromMessage(message, convPayload, authUserId) {
+        if (!convPayload?.id) return;
+        if (conversations.value.some(c => c.id === convPayload.id)) return;
+
+        const other = convPayload.type === 'direct'
+            ? convPayload.participants?.find(p => p.id !== authUserId)
+            : null;
+
+        conversations.value.unshift({
+            id:              convPayload.id,
+            type:            convPayload.type,
+            name:            convPayload.type === 'group' ? (convPayload.name || 'Groupe') : (other?.name || message.sender?.name || 'Inconnu'),
+            avatar:          convPayload.type === 'group' ? (convPayload.avatar || '') : (other?.avatar_url || message.sender?.avatar_url || ''),
+            description:     convPayload.description ?? null,
+            participants:    convPayload.participants || [],
+            last_message:    null,
+            unread_count:    0,
+            last_message_at: convPayload.last_message_at || message.created_at,
+            is_muted:        false,
+            is_pinned:       false,
+            is_archived:     false,
+        });
     }
 
     function setActiveConversation(conv) {
@@ -42,48 +75,54 @@ export const useMessengerStore = defineStore('messenger', () => {
         messages.value = list;
     }
 
-    function addMessage(message) {
-        // Supprimer le message optimiste temporaire (id commence par 'temp-')
-        const tempIndex = messages.value.findIndex(m =>
-            String(m.id).startsWith('temp-') &&
-            m.sender_id === message.sender_id &&
-            m.content === message.content
-        );
-        if (tempIndex !== -1) {
-            messages.value.splice(tempIndex, 1);
+    function addMessage(message, { authUserId = null } = {}) {
+        const isInActiveConversation = activeConversation.value?.id === message.conversation_id;
+        let isNewMessage = true;
+
+        if (isInActiveConversation) {
+            // Supprimer le message optimiste temporaire (id commence par 'temp-')
+            const tempIndex = messages.value.findIndex(m =>
+                String(m.id).startsWith('temp-') &&
+                m.sender_id === message.sender_id &&
+                m.content === message.content
+            );
+            if (tempIndex !== -1) {
+                messages.value.splice(tempIndex, 1);
+            }
+
+            const existingIndex = messages.value.findIndex(
+                m => m.id === message.id && !String(m.id).startsWith('temp-')
+            );
+
+            if (existingIndex !== -1) {
+                isNewMessage = false;
+                messages.value[existingIndex] = { ...messages.value[existingIndex], ...message };
+            } else {
+                messages.value.push(message);
+            }
         }
-
-        // Éviter les vrais doublons (même id réel)
-        if (messages.value.find(m => m.id === message.id && !String(m.id).startsWith('temp-'))) {
-            // Mettre à jour si le message existe déjà (édition, réaction...)
-            updateMessage(message);
-            return;
-        }
-
-        const existingIndex = messages.value.findIndex(
-            m => m.id === message.id && !String(m.id).startsWith('temp-')
-        );
-
-        if (existingIndex !== -1) {
-            // Message existant → mettre à jour (edit, delete, reaction)
-            messages.value[existingIndex] = { ...messages.value[existingIndex], ...message };
-            return;
-        }
-
-        messages.value.push(message);
 
         // Mettre à jour last_message dans la conversation
         const idx = conversations.value.findIndex(c => c.id === message.conversation_id);
         if (idx !== -1) {
+            const prevLastId = conversations.value[idx].last_message?.id;
             conversations.value[idx].last_message = {
-                content:    message.is_deleted ? '🚫 Message supprimé' : (message.content || typeLabel(message.type)),
+                id:          message.id,
+                content:     message.is_deleted ? '🚫 Message supprimé' : (message.display_content || message.content || typeLabel(message.type)),
                 sender_name: message.sender?.name,
-                created_at: message.created_at,
-                sender_id:  message.sender_id,
+                created_at:  message.created_at,
+                sender_id:   message.sender_id,
             };
             conversations.value[idx].last_message_at = message.created_at;
 
-            if (activeConversation.value?.id !== message.conversation_id) {
+            if (
+                isNewMessage &&
+                !isInActiveConversation &&
+                prevLastId !== message.id &&
+                !message.is_edited &&
+                !message.is_deleted &&
+                (!authUserId || message.sender_id !== authUserId)
+            ) {
                 conversations.value[idx].unread_count = (conversations.value[idx].unread_count || 0) + 1;
             }
         }
@@ -92,6 +131,26 @@ export const useMessengerStore = defineStore('messenger', () => {
     function updateMessage(updated) {
         const idx = messages.value.findIndex(m => m.id === updated.id);
         if (idx !== -1) messages.value[idx] = { ...messages.value[idx], ...updated };
+    }
+
+    function markMessagesDelivered(conversationId, deliveredAt) {
+        messages.value.forEach(m => {
+            if (m.conversation_id === conversationId && !m.delivered_at) {
+                m.delivered_at = deliveredAt;
+            }
+        });
+    }
+
+    function markMessagesRead(conversationId, userId, readAt) {
+        messages.value.forEach(m => {
+            if (m.conversation_id === conversationId && m.sender_id !== userId) {
+                if (!m.delivered_at) m.delivered_at = readAt;
+                if (!m.reads) m.reads = [];
+                if (!m.reads.find(r => r.user_id === userId)) {
+                    m.reads.push({ user_id: userId, read_at: readAt });
+                }
+            }
+        });
     }
 
     function setTyping(conversationId, userId, userName, isTyping) {
@@ -163,8 +222,10 @@ export const useMessengerStore = defineStore('messenger', () => {
         conversations, activeConversation, messages, typingUsers,
         onlineUsers, notifications, unreadTotal, incomingCall, activeCall,
         sortedConversations, totalUnread,
-        setConversations, setActiveConversation, setMessages,
-        addMessage, updateMessage, setTyping, setUserStatus, updateUserProfile,
+        setConversations, upsertConversation, upsertConversationFromMessage,
+        setActiveConversation, setMessages,
+        addMessage, updateMessage, markMessagesDelivered, markMessagesRead,
+        setTyping, setUserStatus, updateUserProfile,
         addNotification, setIncomingCall, clearIncomingCall,
         setActiveCall, clearActiveCall,
     };

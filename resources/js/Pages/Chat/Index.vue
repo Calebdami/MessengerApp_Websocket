@@ -157,7 +157,7 @@
 import ToastNotification from '@/Components/UI/ToastNotification.vue';
 import ConfirmModal from '@/Components/UI/ConfirmModal.vue';
 import { useTheme } from '@/composables/useTheme.js';
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useMessengerStore } from '@/stores/messenger.js';
 import { useRealtime } from '@/composables/useRealtime.js';
@@ -177,11 +177,27 @@ const showNewChat = ref(false);
 const showNotifications = ref(false);
 const sidebarOpen = ref(false);
 
+function handleNotificationToast(e) {
+  toast.value?.add({
+    type:     'message',
+    title:    e.detail.sender_name,
+    message:  e.detail.preview,
+    avatar:   e.detail.sender_avatar,
+    duration: 5000,
+  });
+}
+
 onMounted(() => {
+  store.setActiveConversation(null);
   store.setConversations(props.conversations);
   subscribePresence();
   subscribeNotifications(props.authUser.id);
+  window.addEventListener('messenger:notification', handleNotificationToast);
   if ('Notification' in window) Notification.requestPermission();
+});
+
+onUnmounted(() => {
+  window.removeEventListener('messenger:notification', handleNotificationToast);
 });
 
 const filteredConversations = computed(() => {

@@ -1,7 +1,10 @@
 <?php
 namespace App\Http\Controllers;
 
+use App\Events\ConversationCreated;
+use App\Events\MessageDelivered;
 use App\Models\Conversation;
+use App\Models\Message;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -12,14 +15,17 @@ class ConversationController extends Controller
     {
         $user = auth()->user();
 
-        $conversations = $user->conversations()
+        $rawConversations = $user->conversations()
             ->with([
                 'participants:id,name,username,avatar,status,last_seen_at,show_online_status',
                 'lastMessage.sender:id,name',
             ])
             ->wherePivot('is_archived', false)
-            ->get()
-            ->map(fn($c) => $this->formatConversation($c, $user));
+            ->get();
+
+        $this->markConversationsDelivered($user, $rawConversations->pluck('id')->all());
+
+        $conversations = $rawConversations->map(fn($c) => $this->formatConversation($c, $user));
 
         $archivedCount = $user->conversations()
             ->wherePivot('is_archived', true)
@@ -39,6 +45,8 @@ class ConversationController extends Controller
         // Vérifier accès
         $participant = $conversation->participants()->where('user_id', $user->id)->first();
         if (!$participant) abort(403);
+
+        $this->markConversationsDelivered($user, [$conversation->id]);
 
         $messages = $conversation->messages()
             ->with(['sender:id,name,username,avatar,status', 'replyTo.sender:id,name', 'reactions.user:id,name,avatar', 'reads:message_id,user_id,read_at'])
@@ -93,6 +101,8 @@ class ConversationController extends Controller
             $other->id => ['role' => 'member'],
         ]);
 
+        $this->broadcastConversationCreated($conversation, $user->id);
+
         return redirect()->route('conversations.show', $conversation);
     }
 
@@ -119,6 +129,8 @@ class ConversationController extends Controller
         }
         $conversation->participants()->attach($participants);
 
+        $this->broadcastConversationCreated($conversation, $user->id);
+
         return redirect()->route('conversations.show', $conversation);
     }
 
@@ -143,6 +155,53 @@ class ConversationController extends Controller
         $pivot = $conversation->participants()->where('user_id', $user->id)->first()?->pivot;
         $conversation->participants()->updateExistingPivot($user->id, ['is_muted' => !$pivot?->is_muted]);
         return back();
+    }
+
+    private function broadcastConversationCreated(Conversation $conversation, int $creatorId): void
+    {
+        $conversation->load([
+            'participants:id,name,username,avatar,status,last_seen_at,show_online_status',
+            'lastMessage.sender:id,name',
+        ]);
+
+        foreach ($conversation->participants as $participant) {
+            if ($participant->id === $creatorId) {
+                continue;
+            }
+            event(new ConversationCreated(
+                $participant->id,
+                $this->formatConversation($conversation, $participant)
+            ));
+        }
+    }
+
+    private function markConversationsDelivered(User $user, array $conversationIds): void
+    {
+        if (empty($conversationIds)) {
+            return;
+        }
+
+        $now = now();
+        $pendingConversationIds = Message::query()
+            ->whereIn('conversation_id', $conversationIds)
+            ->where('sender_id', '!=', $user->id)
+            ->whereNull('delivered_at')
+            ->distinct()
+            ->pluck('conversation_id');
+
+        if ($pendingConversationIds->isEmpty()) {
+            return;
+        }
+
+        Message::query()
+            ->whereIn('conversation_id', $pendingConversationIds)
+            ->where('sender_id', '!=', $user->id)
+            ->whereNull('delivered_at')
+            ->update(['delivered_at' => $now]);
+
+        foreach ($pendingConversationIds as $convId) {
+            event(new MessageDelivered((int) $convId, $user->id, $now->toISOString()));
+        }
     }
 
     private function formatConversation(Conversation $c, $user): array

@@ -107,8 +107,11 @@
             isMine ? 'justify-end' : 'justify-start']">
             <span class="text-xs opacity-50">{{ formatTime(message.created_at) }}</span>
             <span v-if="message.is_edited" class="text-xs opacity-40">• modifié</span>
-            <span v-if="isMine" class="text-xs opacity-60 inline-flex items-center">
-              <SvgIcon :name="message.reads?.length > 0 ? 'check-double' : 'check'" className="w-3.5 h-3.5" />
+            <span v-if="isMine" class="text-xs inline-flex items-center" :title="receiptTitle">
+              <SvgIcon
+                :name="isDelivered ? 'check-double' : 'check'"
+                :className="isRead ? 'w-4 h-4 text-sky-300' : isDelivered ? 'w-3.5 h-3.5 text-white/75' : 'w-3.5 h-3.5 text-white/50'"
+              />
             </span>
           </div>
         </div>
@@ -334,6 +337,20 @@ const menuBtn     = ref(null);
 
 const quickEmojis = ['❤️','😂','😮','😢','😡','👍'];
 
+const isRead = computed(() =>
+    Boolean(props.message.reads?.some(r => r.user_id !== props.message.sender_id))
+);
+
+const isDelivered = computed(() =>
+    isRead.value || Boolean(props.message.delivered_at)
+);
+
+const receiptTitle = computed(() => {
+    if (isRead.value) return 'Lu';
+    if (isDelivered.value) return 'Reçu';
+    return 'Envoyé';
+});
+
 const groupedReactions = computed(() => {
     const map = {};
     props.message.reactions?.forEach(r => {
@@ -432,7 +449,10 @@ function toggleAudio() {
 
 function onTimeUpdate() {
     if (!audioEl.value) return;
-    audioProgress.value = (audioEl.value.currentTime / audioEl.value.duration) * 100;
+    const duration = audioEl.value.duration;
+    audioProgress.value = duration && Number.isFinite(duration)
+        ? (audioEl.value.currentTime / duration) * 100
+        : 0;
     audioDuration.value = formatDuration(audioEl.value.currentTime);
 }
 
@@ -441,6 +461,7 @@ function onLoadedMetadata() {
 }
 
 function formatDuration(s) {
+    if (!s || !Number.isFinite(s) || s < 0) return '0:00';
     const m = Math.floor(s / 60);
     const sec = Math.floor(s % 60);
     return `${m}:${sec.toString().padStart(2, '0')}`;

@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 
+use App\Events\MessageDelivered;
 use App\Events\MessageSent;
 use App\Events\UserTyping;
 use App\Events\MessageRead as MessageReadEvent;
@@ -45,7 +46,14 @@ class MessageController extends Controller
         } elseif ($request->type === 'sticker') {
             $data['content'] = $request->sticker_url;
 
-        } elseif ($request->hasFile('file')) {
+        } elseif (in_array($request->type, ['image', 'video', 'audio', 'file'], true)) {
+            if (!$request->hasFile('file') || !$request->file('file')->isValid()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Fichier manquant ou trop volumineux pour la configuration PHP actuelle.',
+                ], 422);
+            }
+
             $file = $request->file('file');
             $folder = match($request->type) {
                 'image' => 'images',
@@ -54,8 +62,7 @@ class MessageController extends Controller
                 default => 'files',
             };
 
-            // Upload vers Supabase Storage via l'API REST
-            $path = $this->uploadToSupabase($file, $folder);
+            $path = $this->storeUploadedFile($file, $folder);
 
             $data['content']   = $path;
             $data['file_name'] = $file->getClientOriginalName();
@@ -69,7 +76,7 @@ class MessageController extends Controller
 
             // Dimensions pour images
             if ($request->type === 'image') {
-                [$width, $height] = getimagesize($file->getRealPath()) ?: [null, null];
+                [$width, $height] = @getimagesize($file->getRealPath()) ?: [null, null];
                 $data['metadata'] = ['width' => $width, 'height' => $height];
             }
         }
@@ -79,11 +86,12 @@ class MessageController extends Controller
         // Marquer la conversation avec last_message_at
         $conversation->update(['last_message_at' => now()]);
 
-        // Marquer comme lu pour l'expéditeur
-        MessageRead::firstOrCreate([
-            'message_id' => $message->id,
-            'user_id'    => $user->id,
-        ], ['read_at' => now()]);
+        $message->load([
+            'sender:id,name,username,avatar,status',
+            'replyTo.sender:id,name',
+            'reactions.user:id,name,avatar',
+            'reads:message_id,user_id,read_at',
+        ]);
 
         // Diffuser en temps réel
         event(new MessageSent($message));
@@ -98,12 +106,49 @@ class MessageController extends Controller
             $participant->notify(new \App\Notifications\NewMessageNotification($message));
         }
 
-        return response()->json(['success' => true, 'message_id' => $message->id]);
+        return response()->json([
+            'success'    => true,
+            'message_id' => $message->id,
+            'message'    => $message,
+        ]);
+    }
+
+    public function markDelivered(Conversation $conversation)
+    {
+        $user = auth()->user();
+
+        if (!$conversation->participants()->where('user_id', $user->id)->exists()) {
+            abort(403);
+        }
+
+        $now = now();
+        $updated = $conversation->messages()
+            ->where('sender_id', '!=', $user->id)
+            ->whereNull('delivered_at')
+            ->update(['delivered_at' => $now]);
+
+        if ($updated > 0) {
+            event(new MessageDelivered($conversation->id, $user->id, $now->toISOString()));
+        }
+
+        return response()->json(['success' => true, 'updated' => $updated]);
     }
 
     public function markRead(Conversation $conversation)
     {
         $user = auth()->user();
+
+        if (!$conversation->participants()->where('user_id', $user->id)->exists()) {
+            abort(403);
+        }
+
+        $now = now();
+
+        // Tout message lu est aussi considéré comme livré
+        $conversation->messages()
+            ->where('sender_id', '!=', $user->id)
+            ->whereNull('delivered_at')
+            ->update(['delivered_at' => $now]);
 
         // Marquer tous les messages non lus comme lus
         $unreadMessages = $conversation->messages()
@@ -115,14 +160,14 @@ class MessageController extends Controller
             MessageRead::firstOrCreate([
                 'message_id' => $message->id,
                 'user_id'    => $user->id,
-            ], ['read_at' => now()]);
+            ], ['read_at' => $now]);
         }
 
         // Mettre à jour le pivot
-        $conversation->participants()->updateExistingPivot($user->id, ['last_read_at' => now()]);
+        $conversation->participants()->updateExistingPivot($user->id, ['last_read_at' => $now]);
 
         // Diffuser l'event de lecture
-        event(new MessageReadEvent($conversation->id, $user->id, now()->toISOString()));
+        event(new MessageReadEvent($conversation->id, $user->id, $now->toISOString()));
 
         return response()->json(['success' => true]);
     }
@@ -205,7 +250,7 @@ class MessageController extends Controller
         if (!$conversation->participants()->where('user_id', $user->id)->exists()) abort(403);
 
         $messages = $conversation->messages()
-            ->with(['sender:id,name,username,avatar,status', 'replyTo.sender:id,name', 'reactions.user:id,name,avatar'])
+            ->with(['sender:id,name,username,avatar,status', 'replyTo.sender:id,name', 'reactions.user:id,name,avatar', 'reads:message_id,user_id,read_at'])
             ->where('is_deleted', false)
             ->where('id', '<', $request->before_id)
             ->latest()
@@ -215,6 +260,28 @@ class MessageController extends Controller
             ->values();
 
         return response()->json(['messages' => $messages, 'has_more' => $messages->count() === 30]);
+    }
+
+    private function storeUploadedFile($file, string $folder): string
+    {
+        $supabaseUrl = config('services.supabase.url');
+        $supabaseKey = config('services.supabase.secret');
+        $isSupabaseConfigured = $supabaseUrl
+            && $supabaseKey
+            && !str_contains($supabaseUrl, 'votre-projet')
+            && !str_contains($supabaseKey, 'votre_cle');
+
+        if ($isSupabaseConfigured) {
+            try {
+                return $this->uploadToSupabase($file, $folder);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Supabase upload unavailable, falling back to local public disk', [
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return $file->store($folder, 'public');
     }
 
     private function uploadToSupabase($file, string $folder): string

@@ -42,7 +42,8 @@ Route::middleware('auth')->group(function () {
     // Messages
     Route::post('/conversations/{conversation}/messages',        [MessageController::class, 'store'])->name('messages.store');
     Route::get('/conversations/{conversation}/messages/more',    [MessageController::class, 'loadMore'])->name('messages.more');
-    Route::post('/conversations/{conversation}/messages/read',   [MessageController::class, 'markRead'])->name('messages.read');
+    Route::post('/conversations/{conversation}/messages/read',      [MessageController::class, 'markRead'])->name('messages.read');
+    Route::post('/conversations/{conversation}/messages/delivered', [MessageController::class, 'markDelivered'])->name('messages.delivered');
     Route::post('/conversations/{conversation}/typing',          [MessageController::class, 'typing'])->name('messages.typing');
     Route::post('/messages/{message}/react',  [MessageController::class, 'react'])->name('messages.react');
     Route::put('/messages/{message}',         [MessageController::class, 'edit'])->name('messages.edit');
